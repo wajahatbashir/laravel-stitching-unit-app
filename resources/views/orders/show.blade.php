@@ -20,6 +20,22 @@
         @if ($o->notes)<p class="mt-3 text-sm text-slate-600">{{ $o->notes }}</p>@endif
     </div>
 
+    @if ($o->items->isNotEmpty())
+        <div class="card overflow-hidden">
+            <div class="border-b px-4 py-3 font-semibold">{{ __('Pieces & prices') }}</div>
+            @foreach ($o->items as $i)
+                <div class="flex items-center justify-between gap-3 border-b px-4 py-2.5 text-sm">
+                    <span class="min-w-0 truncate">{{ $i->description ?: __('Stitching') }}</span>
+                    <span class="shrink-0 tabular-nums text-slate-500">{{ number_format($i->qty) }} {{ __('pcs') }} × {{ number_format($i->rate, 2) }}</span>
+                    <span class="w-32 shrink-0 text-end font-medium tabular-nums">{{ money($i->amount) }}</span>
+                </div>
+            @endforeach
+            <div class="flex items-center justify-between gap-3 px-4 py-2.5 text-sm font-semibold">
+                <span>{{ __('Total') }}</span><span class="tabular-nums text-slate-500">{{ number_format($o->qty) }} {{ __('pcs') }}</span><span class="w-32 text-end tabular-nums">{{ money($o->amount) }}</span>
+            </div>
+        </div>
+    @endif
+
     <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div class="stat"><p class="text-xs text-slate-500">{{ __('Billed amount') }}</p><p class="mt-1 text-lg font-bold tabular-nums">{{ money($billed) }}</p></div>
         <div class="stat"><p class="text-xs text-slate-500">{{ __('Material cost') }}</p><p class="mt-1 text-lg font-bold tabular-nums">{{ money($material) }}</p></div>

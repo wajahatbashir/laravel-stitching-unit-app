@@ -19,6 +19,15 @@ class Invoice extends Model
 
     public function customer() { return $this->belongsTo(Customer::class); }
     public function order() { return $this->belongsTo(Order::class); }
+
+    /** Every order billed on this invoice (one or several). */
+    public function orders() { return $this->belongsToMany(Order::class, 'invoice_orders')->withTimestamps(); }
+
+    /** "HUM-0001, HUM-0003" */
+    public function orderNumbers(): string
+    {
+        return $this->orders->sortBy('order_no')->pluck('order_no')->implode(', ');
+    }
     public function items() { return $this->hasMany(InvoiceItem::class); }
     public function payments() { return $this->hasMany(CustomerPayment::class); }
     public function allocations() { return $this->hasMany(PaymentAllocation::class); }

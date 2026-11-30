@@ -13,7 +13,11 @@
             <div class="text-end"><p class="text-lg font-bold">{{ $inv->number }}</p><p class="text-sm text-slate-500">{{ fmt_date($inv->date) }}</p><span class="badge {{ badge_class($inv->status()) }}">{{ label($inv->status()) }}</span></div>
         </div>
         <p class="mt-4 text-xs text-slate-400 uppercase">{{ __('Bill to') }}</p><p class="font-semibold">{{ $inv->customer->name }}</p>
-        @if ($inv->order)<p class="text-sm text-slate-500">{{ __('Order') }}: {{ $inv->order->order_no }}</p>@endif
+        @if ($inv->orders->isNotEmpty())
+            <p class="text-sm text-slate-500">{{ $inv->orders->count() > 1 ? __('Orders') : __('Order') }}:
+                @foreach ($inv->orders->sortBy('order_no') as $o)<a href="{{ route('orders.show', $o) }}" class="text-brand-700 underline">{{ $o->order_no }}</a>@if ($o->brand_collection) <span class="text-slate-400">({{ $o->brand_collection }})</span>@endif{{ ! $loop->last ? ',' : '' }} @endforeach
+            </p>
+        @endif
         <table class="mt-4 w-full text-sm"><thead><tr class="border-b text-xs text-slate-500 uppercase"><th class="py-2 text-start">{{ __('Description') }}</th><th class="text-end">{{ __('Qty') }}</th><th class="text-end">{{ __('Rate') }}</th><th class="text-end">{{ __('Amount') }}</th></tr></thead>
             <tbody>@foreach ($inv->items as $i)<tr class="border-b"><td class="py-2">{{ $i->description }}</td><td class="text-end tabular-nums">{{ (float) $i->qty }}</td><td class="text-end tabular-nums">{{ number_format($i->rate, 2) }}</td><td class="text-end tabular-nums">{{ number_format($i->amount, 2) }}</td></tr>@endforeach</tbody></table>
         <div class="mt-3 ms-auto w-full max-w-xs space-y-1 text-sm">

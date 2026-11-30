@@ -12,7 +12,9 @@
     $err = $errors->first($n);
     $req = ! empty($f['required']);
 @endphp
-@if ($type === 'hidden')
+@if ($type === 'view')
+    <div class="{{ $span ?: 'md:col-span-2' }}">@include($f['view'], ['model' => $model])</div>
+@elseif ($type === 'hidden')
     <input type="hidden" name="{{ $n }}" value="{{ $val }}">
 @elseif ($type === 'checks')
     @php $chosen = array_map('strval', (array) ($val === '' ? [] : $val)); @endphp

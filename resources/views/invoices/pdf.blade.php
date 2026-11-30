@@ -21,7 +21,7 @@
     <td style="border:0;padding:0 0 0 {{ $logo ? '12px' : '0' }};vertical-align:middle"><h1 style="line-height:1.1;margin-bottom:3px">{{ biz('business_name') }}</h1><div>{{ biz('business_phone') }}<br>{{ biz('business_address') }}</div></td>
     <td class="r" style="border:0;padding:0"><strong style="font-size:16px">INVOICE {{ $inv->number }}</strong><br>{{ fmt_date($inv->date) }}@if ($inv->due_date)<br>Due {{ fmt_date($inv->due_date) }}@endif<br><span class="badge b-{{ $inv->status() }}">{{ strtoupper(label($inv->status())) }}</span></td>
 </tr></table>
-<p><strong>Bill to:</strong> {{ $inv->customer->name }}@if ($inv->order)<br>Order: {{ $inv->order->order_no }}@endif</p>
+<p><strong>Bill to:</strong> {{ $inv->customer->name }}@if ($inv->orders->isNotEmpty())<br>{{ $inv->orders->count() > 1 ? 'Orders' : 'Order' }}: {{ $inv->orders->sortBy('order_no')->map(fn ($o) => $o->order_no.($o->brand_collection ? ' ('.$o->brand_collection.')' : ''))->implode(', ') }}@endif</p>
 <table>
     <tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr>
     @foreach ($inv->items as $i)

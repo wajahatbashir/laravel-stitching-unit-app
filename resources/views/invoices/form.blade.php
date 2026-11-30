@@ -8,11 +8,10 @@
 @endphp
 <form method="POST" action="{{ $action }}" class="mx-auto max-w-4xl"
       x-data="invoiceForm({{ \Illuminate\Support\Js::from([
-          'items' => array_values($items), 'orders' => $extra['orders'],
+          'items' => array_values($items), 'orders' => $extra['orders'], 'autoLines' => ! $m,
           'discount' => old('discount', $m?->discount ?? 0), 'tax' => old('tax', $m?->tax ?? 0),
           'customer' => (string) old('customer_id', $m?->customer_id ?? request('customer_id')),
-          'order' => (string) old('order_id', $m?->order_id ?? request('order_id')),
-          'noCustomerHint' => __('Pick a customer to see only their orders'),
+          'picked' => array_map('strval', old('order_ids', $m ? $extra['pickedOrders'] : array_filter([request('order_id')]))),
           'advances' => $extra['advances'], 'paid' => $extra['paidAlready'],
           'useAdv' => (bool) old('apply_advance'), 'advAmount' => old('advance_amount', ''),
       ]) }})" @change="onChange($event)"
@@ -27,16 +26,25 @@
             <x-field :f="$F['number']" :model="$m" />
             <x-field :f="$F['date']" :model="$m" />
             <x-field :f="$F['customer_id']" :model="$m" />
-            <div>
-                <label class="label">{{ __('Order (optional)') }}</label>
-                {{-- only the chosen customer's orders; with no customer yet, every order (with the customer's name) --}}
-                <select name="order_id" class="input" x-model="order" @change="fromOrder($event.target.value)">
-                    <option value="">—</option>
+            {{-- Orders on this invoice: tick one or several of the customer's orders; each ticked order adds its invoice line --}}
+            <div class="md:col-span-2">
+                <label class="label">{{ __('Orders on this invoice (optional)') }}</label>
+                <div class="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-xl ring-1 ring-slate-200" x-show="orderList().length">
                     <template x-for="o in orderList()" :key="o.id">
-                        <option :value="o.id" x-text="orderLabel(o)" :selected="String(o.id) === order"></option>
+                        <label class="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-brand-50/50" :class="picked.includes(String(o.id)) && 'bg-brand-50'">
+                            <input type="checkbox" class="h-5 w-5 rounded border-slate-300 text-brand-700 focus:ring-brand-500" :checked="picked.includes(String(o.id))" @change="toggleOrder(o.id)">
+                            <span class="min-w-0 flex-1" x-text="orderLabel(o)"></span>
+                            <button type="button" class="shrink-0 text-xs font-semibold text-brand-700 underline" x-show="!autoLines && picked.includes(String(o.id)) && !initialPicked.includes(String(o.id)) && !hasLine(o.id)" @click.prevent="addOrderLine(o.id)">＋ {{ __('add its line') }}</button>
+                            <span class="shrink-0 text-xs tabular-nums text-slate-500" x-text="o.qty + ' {{ __('pcs') }}'"></span>
+                        </label>
                     </template>
-                </select>
-                <p class="mt-1 text-xs text-slate-500" x-show="!customer" x-text="noCustomerHint"></p>
+                </div>
+                <template x-for="id in picked" :key="'h' + id"><input type="hidden" name="order_ids[]" :value="id"></template>
+                <p class="mt-1 text-xs text-slate-500" x-show="!customer">{{ __('Pick a customer to see only their orders') }}</p>
+                <p class="mt-1 text-xs text-slate-500" x-show="customer && !orderList().length">{{ __('This customer has no orders yet.') }}</p>
+                <p class="mt-1 text-xs text-slate-500" x-show="orderList().length">{{ $m ? __('Ticking links the order to this invoice. Your existing lines stay as they are; use “add its line” to add one for an order.') : __('Billing several orders in one invoice? Tick them all — every ticked order adds its line below (unticking removes it). You can edit the lines or add your own.') }}</p>
+                @error('order_ids')<p class="mt-1 text-xs font-medium text-rose-600">{{ $message }}</p>@enderror
+                @error('order_id')<p class="mt-1 text-xs font-medium text-rose-600">{{ $message }}</p>@enderror
             </div>
             <x-field :f="$F['due_date']" :model="$m" />
         </div>
@@ -105,6 +113,11 @@
 function invoiceForm(init) {
     return {
         ...init,
+        initialPicked: [...(init.picked || [])],   // orders already linked when the page opened (their lines exist)
+        init() {
+            // arriving with ?order_id= on a NEW invoice: add that order's line straight away
+            if (this.autoLines && !this.items.some(i => i.description) && this.picked.length) { const ids = [...this.picked]; this.picked = []; ids.forEach(id => this.tick(id)); }
+        },
         fmt: (n) => new Intl.NumberFormat(undefined, { minimumFractionDigits: 2 }).format(n || 0),
         subtotal() { return this.items.reduce((s, i) => s + (parseFloat(i.qty) || 0) * (parseFloat(i.rate) || 0), 0); },
         total() { return this.subtotal() - (parseFloat(this.discount) || 0) + (parseFloat(this.tax) || 0); },
@@ -118,9 +131,11 @@ function invoiceForm(init) {
             if (e.target.name === 'customer_id') {
                 this.customer = e.target.value;
                 if (this.useAdv) this.advAmount = this.maxApply().toFixed(2);
-                // an order that belongs to another customer cannot stay selected
-                const o = this.orders[this.order];
-                if (o && String(o.customer_id) !== String(this.customer)) this.order = '';
+                // orders of another customer cannot stay ticked (and neither can the lines they added)
+                [...this.picked].forEach(id => {
+                    const o = this.orders[id];
+                    if (o && String(o.customer_id) !== String(this.customer)) this.untick(id);
+                });
             }
         },
         orderList() {
@@ -131,14 +146,36 @@ function invoiceForm(init) {
         orderLabel(o) {
             return [o.order_no, !this.customer ? o.customer : '', o.collection_name].filter(Boolean).join(' · ');
         },
-        fromOrder(id) {
+        // New invoice: ticking an order adds its invoice line (tagged, so unticking removes exactly that line) and the first ticked order fills the customer.
+        // Editing: ticking only links the order — the lines you already have stay; "add its line" adds one on request.
+        toggleOrder(id) { this.picked.includes(String(id)) ? this.untick(String(id)) : this.tick(String(id)); },
+        tick(id) {
+            id = String(id);
             const o = this.orders[id];
-            if (!o) return;
-            const desc = ['Stitching', o.collection_name, o.fabric_name, `(${o.order_no})`].filter(Boolean).join(' – ');
-            const line = { description: desc, qty: o.qty, rate: o.rate };
-            if (this.items.length === 1 && !this.items[0].description) this.items[0] = line; else this.items.push(line);
+            if (!o || this.picked.includes(id)) return;
+            this.picked.push(id);
+            if (this.autoLines) this.addOrderLine(id);
             const sel = document.querySelector('[name=customer_id]');
-            if (sel && !sel.value) { sel.value = o.customer_id; sel.dispatchEvent(new Event('change', { bubbles: true })); this.order = String(id); }
+            if (sel && !sel.value) { sel.value = o.customer_id; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+        },
+        hasLine(id) { return this.items.some(i => i.from === String(id)); },
+        // one invoice line per price line of the order (an order with a single price = one line)
+        addOrderLine(id) {
+            id = String(id);
+            const o = this.orders[id];
+            if (!o || this.hasLine(id)) return;
+            const base = ['Stitching', o.collection_name, o.fabric_name, `(${o.order_no})`].filter(Boolean).join(' – ');
+            const rows = o.items && o.items.length ? o.items : [{ description: '', qty: o.qty, rate: o.rate }];
+            rows.forEach(r => {
+                const line = { description: r.description ? `${base} – ${r.description}` : base, qty: r.qty, rate: r.rate, from: id };
+                if (this.items.length === 1 && !this.items[0].description && !this.items[0].from) this.items[0] = line; else this.items.push(line);
+            });
+        },
+        untick(id) {
+            id = String(id);
+            this.picked = this.picked.filter(x => x !== id);
+            const left = this.items.filter(i => i.from !== id);
+            this.items = left.length ? left : [{ description: '', qty: 1, rate: 0 }];
         },
     };
 }

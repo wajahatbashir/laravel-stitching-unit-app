@@ -23,11 +23,26 @@ class Order extends Model
     {
         return collect([$this->brand?->name, $this->collection_name])->filter()->implode(' · ');
     }
+    /** Price lines (pieces × rate). Empty for orders that only have the single qty / rate. */
+    public function items() { return $this->hasMany(OrderItem::class)->orderBy('sort')->orderBy('id'); }
+
+    /** "Rs 7,500" for one price, "Rs 7,500 – 8,000" when the order has lines with different rates. */
+    public function rateLabel(): string
+    {
+        $rates = $this->items->pluck('rate')->map(fn ($r) => (float) $r)->unique()->sort()->values();
+        if ($rates->count() > 1) {
+            return money($rates->first()).' – '.number_format($rates->last(), 2);
+        }
+
+        return money($this->rate);
+    }
+
     public function expenses() { return $this->hasMany(Expense::class); }
     /** Purchases shared with other orders (this order's share is in the pivot). */
     public function sharedExpenses() { return $this->belongsToMany(Expense::class, 'expense_orders')->withoutGlobalScopes()->withPivot('amount', 'base_amount'); }
     public function workEntries() { return $this->hasMany(WorkEntry::class); }
-    public function invoices() { return $this->hasMany(Invoice::class); }
+    /** Invoices that bill this order (an invoice may bill several orders). */
+    public function invoices() { return $this->belongsToMany(Invoice::class, 'invoice_orders')->withTimestamps(); }
     public function attachments() { return $this->morphMany(Attachment::class, 'attachable'); }
 
     /**

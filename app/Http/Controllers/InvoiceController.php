@@ -22,8 +22,8 @@ class InvoiceController extends CrudController
     protected string $route = 'invoices';
     protected string $title = 'Invoices';
     protected string $singular = 'Invoice';
-    protected array $with = ['customer', 'order'];
-    protected array $searchable = ['number', 'customer.name', 'order.order_no'];
+    protected array $with = ['customer', 'orders'];
+    protected array $searchable = ['number', 'customer.name', 'orders.order_no'];
     protected ?string $dateColumn = 'date';
     protected ?string $sumColumn = 'total';
     protected bool $offline = true;
@@ -36,7 +36,7 @@ class InvoiceController extends CrudController
                 'rules' => $m ? "unique:invoices,number,{$m->id}" : 'string|max:50']),
             $this->f('date', 'Invoice date', 'date', ['required' => true, 'default' => now()->toDateString()]),
             $this->f('customer_id', 'Customer', 'select', ['required' => true, 'options' => opts(Customer::class)]),
-            $this->f('order_id', 'Order (optional)', 'select', ['options' => opts(Order::class, 'order_no')]),
+            $this->f('order_id', 'Order (optional)', 'select', ['options' => order_opts()]),
             $this->f('due_date', 'Due date', 'date'),
             $this->f('discount', 'Discount', 'number', ['step' => '0.01', 'default' => 0, 'rules' => 'nullable|numeric|min:0']),
             $this->f('tax', 'Tax', 'number', ['step' => '0.01', 'default' => 0, 'rules' => 'nullable|numeric|min:0']),
@@ -55,7 +55,7 @@ class InvoiceController extends CrudController
             [__('Invoice'), 'number'],
             [__('Date'), 'date'],
             [__('Customer'), 'customer.name'],
-            [__('Order'), 'order.order_no'],
+            [__('Order'), fn ($r) => $r->orderNumbers() ?: '—'],
             [__('Total'), 'total', ['money' => true]],
             [__('Balance'), fn ($r) => $r->balance(), ['money' => true]],
             [__('Status'), fn ($r) => $r->status(), ['badge' => true, 'label' => true]],
@@ -66,8 +66,11 @@ class InvoiceController extends CrudController
     {
         return [
             'items' => $m ? $m->items->map->only('description', 'qty', 'rate')->all() : [],
-            'orders' => Order::with('brand', 'customer')->get()->mapWithKeys(fn ($o) => [$o->id => ['id' => $o->id, 'order_no' => $o->order_no, 'customer_id' => $o->customer_id, 'customer' => $o->customer?->name, 'qty' => $o->qty, 'rate' => $o->rate,
-                'collection_name' => $o->brand_collection, 'fabric_name' => $o->fabric_name]]),
+            'pickedOrders' => $m ? $m->orders()->pluck('orders.id')->map(fn ($i) => (string) $i)->all() : [],
+            'orders' => Order::with('brand', 'customer', 'items')->get()->mapWithKeys(fn ($o) => [$o->id => ['id' => $o->id, 'order_no' => $o->order_no, 'customer_id' => $o->customer_id, 'customer' => $o->customer?->name, 'qty' => $o->qty, 'rate' => $o->rate,
+                'collection_name' => $o->brand_collection, 'fabric_name' => $o->fabric_name,
+                // price lines of the order: ticking the order adds one invoice line for each (none = one line from qty / rate)
+                'items' => $o->items->map(fn ($i) => ['description' => $i->description, 'qty' => $i->qty, 'rate' => (float) $i->rate])->all()]]),
             // unused advance per customer (embedded so it also works offline) + what the invoice has already received
             'advances' => Customer::pluck('id')->mapWithKeys(fn ($id) => [$id => Advances::available($id)])->filter(fn ($v) => $v > 0),
             'paidAlready' => $m ? $m->paid() + $m->adjusted() : 0,
@@ -76,19 +79,30 @@ class InvoiceController extends CrudController
 
     protected function extraRules(Request $r, ?Model $m): array
     {
-        return ['items' => 'required|array|min:1', 'items.*.description' => 'required|string|max:255',
+        return ['order_ids' => 'nullable|array|max:30', 'order_ids.*' => 'integer|exists:orders,id',
+            'items' => 'required|array|min:1', 'items.*.description' => 'required|string|max:255',
             'items.*.qty' => 'required|numeric|min:0', 'items.*.rate' => 'required|numeric|min:0',
             'apply_advance' => 'nullable|boolean', 'advance_amount' => 'nullable|numeric|min:0'];
     }
+
+    /** @var int[] order ids chosen on the form (saved to invoice_orders in saved()) */
+    private array $pendingOrders = [];
 
     protected function prepare(array $data, ?Model $m, Request $r): array
     {
         if (! $m && (empty($data['number']) || Invoice::where('number', $data['number'])->exists())) {
             $data['number'] = Invoice::nextNumber();
         }
-        if (! empty($data['order_id']) && (int) Order::withoutGlobalScopes()->whereKey($data['order_id'])->value('customer_id') !== (int) $data['customer_id']) {
-            throw ValidationException::withMessages(['order_id' => __('This order belongs to a different customer. Pick one of this customer\'s orders, or clear the order.')]);
+        // Orders on this invoice: any number of the customer's orders (`order_ids[]`; a single legacy `order_id` still works)
+        $orderIds = collect((array) $r->input('order_ids'))->push($data['order_id'] ?? null)->filter()->map(fn ($i) => (int) $i)->unique()->values()->all();
+        if ($orderIds) {
+            $foreign = Order::withoutGlobalScopes()->whereIn('id', $orderIds)->where('customer_id', '!=', $data['customer_id'])->orderBy('order_no')->pluck('order_no');
+            if ($foreign->isNotEmpty()) {
+                throw ValidationException::withMessages(['order_ids' => __(':o belong to a different customer. Pick this customer\'s orders, or untick them.', ['o' => $foreign->implode(', ')])]);
+            }
         }
+        $this->pendingOrders = $orderIds;
+        $data['order_id'] = count($orderIds) === 1 ? $orderIds[0] : null;   // the single-order column is only set for a one-order invoice
         $sub = collect($r->input('items'))->sum(fn ($i) => round($i['qty'] * $i['rate'], 2));
         $data['discount'] = $data['discount'] ?? 0;
         $data['tax'] = $data['tax'] ?? 0;
@@ -123,6 +137,7 @@ class InvoiceController extends CrudController
                     'amount' => round($i['qty'] * $i['rate'], 2)]);
             }
         });
+        $m->orders()->sync($this->pendingOrders);
         if ($r->boolean('apply_advance')) {
             Advances::apply($m->fresh(), (float) $r->input('advance_amount'));
         }
@@ -139,7 +154,7 @@ class InvoiceController extends CrudController
     public function show($id)
     {
         $this->authorizeAction('view');
-        $inv = Invoice::with('customer', 'order', 'items')->findOrFail($id);
+        $inv = Invoice::with('customer', 'orders.brand', 'items')->findOrFail($id);
 
         return view('invoices.show', [
             'inv' => $inv,
@@ -202,7 +217,7 @@ class InvoiceController extends CrudController
     public function pdf($id)
     {
         $this->authorizeAction('view');
-        $inv = Invoice::with('customer', 'order', 'items')->findOrFail($id);
+        $inv = Invoice::with('customer', 'orders.brand', 'items')->findOrFail($id);
 
         return Pdf::loadView('invoices.pdf', compact('inv'))->download($inv->number.'.pdf');
     }
