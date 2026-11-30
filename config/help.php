@@ -18,7 +18,7 @@ return [
 
     'orders' => ['group' => 'Business', 'title' => 'Orders', 'route' => 'orders.index', 'perm' => 'orders.view',
         'purpose' => 'Bulk stitching jobs from your clients (brands): what was ordered, by when, and what it cost.',
-        'how' => ['Add an order: customer, brand (pick from the list), collection (type it), fabric, quantity, rate, due date and photos.',
+        'how' => ['Add an order: customer, brand (pick from the list), collection (type it), fabric, due date and photos. Under Pieces & prices enter the pieces and the rate; if some pieces have a different price (for example with lining), press Add price line and give each price its own line — the order total, average rate and pieces are worked out for you, and an invoice gets one line per price.',
             'The order number fills in by itself when you choose the customer and runs on that customer\'s own sequence (SWA-0006, SWA-0007 …).', 'Open an order to see costs (materials + labour), production progress, deliveries and profit.',
             'Use Filters to find orders by customer, brand, collection, fabric, status or date.',
             'The Columns button (top right of every list) chooses which columns the grid shows, e.g. hide Fabric or Due. It is remembered in this browser; Reset brings every column back. Exports always contain every column.'],
@@ -32,7 +32,7 @@ return [
 
     'invoices' => ['group' => 'Business', 'title' => 'Invoices', 'route' => 'invoices.index', 'perm' => 'invoices.view',
         'purpose' => 'Bills sent to customers, with a PDF and a record of what is paid.',
-        'how' => ['Create an invoice from a customer (and optionally an order); add line items, discount and tax. After you choose the customer, the Order list shows only that customer\'s orders.',
+        'how' => ['Create an invoice from a customer (and optionally an order); add line items, discount and tax. After you choose the customer, the order list shows only that customer\'s orders. To bill several orders in one invoice, tick them all: each ticked order adds its line (unticking removes it). When editing an invoice, ticking only links the order; use “add its line” if you also want a line for it.',
             'Tick Deduct customer advance if the customer paid before the invoice.', 'Record payments from the invoice page; partial payments are fine.',
             'Customer settled part of the balance with services or goods instead of money? Open the invoice and use Add adjustment (amount, date, reason). It lowers the balance like a payment, but no cash or bank money moves; it shows as a separate Adjustment line, on the PDF and on the customer statement, and is deducted from your revenue. Remove it from the same page if it was a mistake.',
             'The PDF shows your logo, the status (Paid / Partial / Unpaid), the Total, what was Paid and the Balance, and any note you wrote.'],
@@ -106,13 +106,15 @@ return [
 
     'production' => ['group' => 'Production', 'title' => 'Production board', 'route' => 'production.board', 'perm' => 'production.view',
         'purpose' => 'Shows every open order by stage (cutting, stitching, finishing, quality check, packing), then Completed and Delivered, and which are late.',
-        'how' => ['Read the board to see how many pieces sit in each stage.', 'Late orders are flagged with days late.', 'Completed = orders whose status is Completed (ready to hand over). Delivered = orders that are fully delivered; the last 30 days are shown, tick Show all delivered orders for older ones.'],
-        'tips' => ['Counts come from Production log entries, not from work entries.']],
+        'how' => ['Read the board to see how many pieces sit in each stage.', 'Late orders are flagged with days late.', 'Completed = orders whose status is Completed (ready to hand over). Delivered = orders that are fully delivered; the last 30 days are shown, tick Show all delivered orders for older ones.',
+            'Each card says how many pieces are delivered and how many remain (ordered − delivered), and where the remaining ones are (Not started, Cut, Stitched …). The % is how far through all five stages the whole order is.',
+            'Sent pieces to the client? Press 🚚 Deliver on the order\'s card: the Delivery form opens with the order and the finished pieces filled in (nothing is delivered until you save it). Part-delivered orders stay on the board, in the column where the pieces still with you are (e.g. 18 of 32 delivered and 14 only cut → Cutting), and show a Delivered chip.'],
+        'tips' => ['Counts come from Production log entries, not from work entries.', 'Delivering is NOT a stage in the Production log — record it under Deliveries.']],
 
     'production-logs' => ['group' => 'Production', 'title' => 'Production log', 'route' => 'production-logs.index', 'perm' => 'production.view',
         'purpose' => 'Record how many pieces of an order passed each stage.',
-        'how' => ['Add an entry: order, stage, pieces, date.', 'Each stage count cannot exceed the order quantity.'],
-        'tips' => []],
+        'how' => ['Add an entry: order, stage, pieces, date. Under the fields the form shows the order\'s numbers (ordered, delivered, remaining) and how many pieces are still to finish the chosen stage — press Use to fill it in.', 'Stage = the stage the pieces have just FINISHED. 13 pieces are cut and now go to stitching → Stage Cutting, Pieces 13. Later, when 13 are stitched → Stage Stitching, Pieces 13.', 'Each stage count cannot exceed the order quantity.'],
+        'tips' => ['Packing means the pieces are packed and ready — it does not mean they were handed over. Handing pieces to the client is a Delivery (Production board → Deliver, or Deliveries → Add new).']],
 
     'production-rejects' => ['group' => 'Production', 'title' => 'Rejects & rework', 'route' => 'production-rejects.index', 'perm' => 'production.view',
         'purpose' => 'Track faulty pieces and who was responsible.',
@@ -121,9 +123,9 @@ return [
 
     'deliveries' => ['group' => 'Production', 'title' => 'Deliveries', 'route' => 'deliveries.index', 'perm' => 'deliveries.view',
         'purpose' => 'Partial or full deliveries to the brand, each with a printable challan.',
-        'how' => ['Add a delivery: order, pieces sent, vehicle, who received.', 'Open it and press Challan PDF.',
-            'When all pieces are delivered the order becomes Delivered.'],
-        'tips' => ['The app stops you delivering more than the order quantity (plus the allowed margin).']],
+        'how' => ['Add a delivery: order, pieces sent, vehicle, who received. Choosing the order fills in the pieces for you: the finished pieces waiting to go, or if none are finished, everything that remains. The box under the form shows ordered / delivered / remaining and offers the other number with one tap; you can always type your own.', 'Open it and press Challan PDF.',
+            'When all pieces are delivered the order becomes Delivered.', 'Quickest way: on the Production board press Deliver on the order\'s card — the order and the pieces that are finished but not yet delivered are pre-filled.'],
+        'tips' => ['The app stops you delivering more than the order quantity (plus the allowed margin).', 'The Order list only offers orders that still have pieces to deliver; fully delivered and cancelled orders are not listed.']],
 
     'cash-transfers' => ['group' => 'Capital', 'title' => 'Cash ⇄ Bank', 'route' => 'cash-transfers.index', 'perm' => 'transfers.view',
         'purpose' => 'Record cash you take out of the bank (or deposit back), so Cash in hand and Bank are both correct.',
