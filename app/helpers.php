@@ -79,6 +79,27 @@ if (! function_exists('opts')) {
     }
 }
 
+if (! function_exists('order_label')) {
+    /** "HUM-0004 · Huma Qadeer · Bin Ilyas · Florent" — order number, customer, brand and collection, whichever are filled. */
+    function order_label(\App\Models\Order $o): string
+    {
+        return collect([$o->order_no, $o->customer?->name, $o->brand_collection])->filter()->implode(' · ');
+    }
+}
+
+if (! function_exists('order_opts')) {
+    /** [id => order_label] for order dropdowns and filters; the optional closure narrows / reorders the query. */
+    function order_opts(?Closure $scope = null): array
+    {
+        $q = \App\Models\Order::with('customer', 'brand')->orderBy('order_no');
+        if ($scope) {
+            $scope($q);
+        }
+
+        return $q->get()->mapWithKeys(fn ($o) => [$o->id => order_label($o)])->all();
+    }
+}
+
 if (! function_exists('brand_url')) {
     /** URL of an admin-uploaded brand asset (Settings → Branding), or the bundled default. */
     function brand_url(string $key, string $default): string

@@ -8,13 +8,13 @@
 <div class="card overflow-hidden">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
         <div><h2 class="font-semibold">{{ __('Production') }}</h2>
-            <p class="text-xs text-slate-500">{{ number_format($prod['qty']) }} {{ __('pieces ordered') }} · {{ $prod['percent'] }}% {{ __('through') }}</p></div>
+            <p class="text-xs text-slate-500">{{ number_format($prod['qty']) }} {{ __('pieces ordered') }} · {{ number_format($prod['delivered']) }} {{ __('delivered') }} · {{ number_format($prod['remaining']) }} {{ __('remaining') }} · {{ $prod['percent'] }}% {{ __('through') }}</p></div>
         <div class="flex flex-wrap gap-2">
             @can('production.create')
                 <a href="{{ route('production-logs.create', ['order_id' => $o->id, 'stage' => $prod['current'] ?? 'cutting']) }}" class="btn btn-primary btn-sm"><x-icon name="plus" class="h-4 w-4" />{{ __('Log pieces') }}</a>
                 <a href="{{ route('production-rejects.create', ['order_id' => $o->id]) }}" class="btn btn-ghost btn-sm">{{ __('Reject / rework') }}</a>
             @endcan
-            @can('deliveries.create')<a href="{{ route('deliveries.create', ['order_id' => $o->id]) }}" class="btn btn-gold btn-sm">{{ __('New delivery') }}</a>@endcan
+            @if ($o->status !== 'delivered')@can('deliveries.create')<a href="{{ route('deliveries.create', ['order_id' => $o->id]) }}" class="btn btn-gold btn-sm">{{ __('New delivery') }}</a>@endcan @endif
         </div>
     </div>
     <div class="space-y-3 p-4">

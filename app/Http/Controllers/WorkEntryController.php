@@ -31,7 +31,7 @@ class WorkEntryController extends CrudController
         $fields = [
             $this->f('worker_id', 'Worker', 'select', ['required' => true, 'options' => opts(Worker::class, 'name', fn ($q) => $q->where('is_active', true))]),
             $this->f('date', 'Date', 'date', ['required' => true, 'default' => now()->toDateString()]),
-            $this->f('order_id', 'Order', 'select', ['options' => opts(Order::class, 'order_no')]),
+            $this->f('order_id', 'Order', 'select', ['options' => order_opts()]),
             $this->f('garment_type_id', 'Garment', 'select', ['required' => true, 'options' => opts(GarmentType::class, 'name', fn ($q) => $q->where('is_active', true))]),
             $this->f('qty', 'Pieces', 'number', ['required' => true, 'rules' => 'integer|min:1']),
             $this->f('rate', 'Rate per piece', 'number', ['step' => '0.01', 'rules' => 'nullable|numeric|min:0',
@@ -53,7 +53,7 @@ class WorkEntryController extends CrudController
     {
         return [
             $this->flt('worker_id', 'Worker', opts(Worker::class)),
-            $this->flt('order_id', 'Order', opts(Order::class, 'order_no')),
+            $this->flt('order_id', 'Order', order_opts()),
             $this->flt('garment_type_id', 'Garment', opts(GarmentType::class)),
             $this->flt('status', 'Status', ['open' => __('Open'), 'closed' => __('Closed (locked)')]),
         ];

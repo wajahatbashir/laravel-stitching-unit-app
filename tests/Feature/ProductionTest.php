@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\Delivery;
 use App\Models\GarmentType;
 use App\Models\Order;
+use App\Models\ProductionLog;
 use App\Models\ProductionReject;
 use App\Models\User;
 use App\Models\Worker;
@@ -57,7 +58,7 @@ class ProductionTest extends TestCase
         $s = Production::summary($this->order->fresh());
         $this->assertSame(['cutting' => 1000, 'stitching' => 400, 'finishing' => 120, 'quality' => 0, 'packing' => 0], $s['stages']);
         $this->assertSame('finishing', $s['current']);
-        $this->assertSame(12, $s['percent']);
+        $this->assertSame(30, $s["percent"]);
 
         // 10 % tolerance on the order quantity: 400 + 700 = 1100 ok, one more is refused
         $this->log('stitching', 700)->assertOk();
@@ -110,6 +111,182 @@ class ProductionTest extends TestCase
         $all = $this->get('/production?all=1')->assertOk();
         $this->assertEqualsCanonicalizing(['ORD-RECENT', 'ORD-OLD'], collect($all->viewData('cards')['delivered'])->map(fn ($x) => $x['order']->order_no)->all());
         $all->assertDontSee('ORD-CANCELLED');
+    }
+
+    public function test_partly_delivered_order_sits_where_the_undelivered_pieces_are_and_offers_a_prefilled_deliver_link(): void
+    {
+        $this->order->update(['qty' => 32]);
+        $this->log('cutting', 32)->assertOk();
+        $this->log('packing', 18)->assertOk();
+
+        // 18 packed, none delivered yet: the card is in Packing, 18 are ready for a challan
+        $s = Production::summary($this->order->fresh());
+        $this->assertSame('packing', $s['current']);
+        $this->assertSame(18, $s['ready']);
+        $r = $this->get('/production')->assertOk();
+        $this->assertSame([$this->order->id], collect($r->viewData('cards')['packing'])->map(fn ($c) => $c['order']->id)->all());
+        $r->assertSee('18 pcs finished, ready to deliver')->assertSee('Deliver');
+        $this->assertStringContainsString('/deliveries/create?order_id='.$this->order->id.'&amp;qty=18', $r->getContent());
+
+        // the prefilled link really opens the delivery form with the order and the 18 pieces
+        $this->get('/deliveries/create?order_id='.$this->order->id.'&qty=18')->assertOk()
+            ->assertSee('value="18"', false)->assertSee('selected', false);
+        $this->postJson('/deliveries', ['order_id' => $this->order->id, 'date' => '2026-10-06', 'qty' => 18, 'vehicle' => 'Bike', 'received_by' => 'Mr Ali'])->assertOk();
+
+        // after delivering them the 14 left are only cut: the card moves back to Cutting, nothing is "ready"
+        $s = Production::summary($this->order->fresh());
+        $this->assertSame('cutting', $s['current']);
+        $this->assertSame('packing', $s['reached']);
+        $this->assertSame(0, $s['ready']);
+        $this->assertSame(18, $s['delivered']);
+        $r = $this->get('/production')->assertOk();
+        $this->assertSame([$this->order->id], collect($r->viewData('cards')['cutting'])->map(fn ($c) => $c['order']->id)->all());
+        $this->assertSame([], $r->viewData('cards')['packing']);
+        $r->assertSee('18 delivered')->assertSee('14 remaining')->assertDontSee('ready to deliver');
+    }
+
+    public function test_delivered_pieces_with_nothing_else_logged_leave_the_order_not_started_and_the_log_form_points_to_deliveries(): void
+    {
+        $this->postJson('/deliveries', ['order_id' => $this->order->id, 'date' => '2026-10-06', 'qty' => 1])->assertOk();   // 1 of 1000, no stage logs
+        $s = Production::summary($this->order->fresh());
+        $this->assertNull($s['current']);
+        $this->assertSame(0, $s['ready']);
+        $r = $this->get('/production')->assertOk();
+        $this->assertSame([$this->order->id], collect($r->viewData('cards')['new'])->map(fn ($c) => $c['order']->id)->all());
+
+        $this->get('/production-logs/create')->assertOk()->assertSee('record it under Deliveries');
+    }
+
+    public function test_remaining_pieces_and_where_they_are_are_worked_out_from_ordered_minus_delivered(): void
+    {
+        $send = fn (int $n) => $this->postJson('/deliveries', ['order_id' => $this->order->id, 'date' => '2026-10-06', 'qty' => $n])->assertOk();
+        $this->order->update(['qty' => 32]);
+
+        // nothing but cutting: all 32 are cut, none finished → 20% through (32 of 5 x 32)
+        $this->log('cutting', 32)->assertOk();
+        $s = Production::summary($this->order->fresh());
+        $this->assertSame(32, $s['remaining']);
+        $this->assertSame(['new' => 0, 'cutting' => 32, 'stitching' => 0, 'finishing' => 0, 'quality' => 0, 'packing' => 0], $s['with_us']);
+        $this->assertSame(0, $s['ready']);
+        $this->assertSame(20, $s['percent']);
+
+        // 18 delivered: 14 remain and they are only cut. "Ready" is NOT 14 (cut pieces are not finished garments); 65% = (32 + 4 x 18) / 160
+        $send(18);
+        $s = Production::summary($this->order->fresh());
+        $this->assertSame(14, $s['remaining']);
+        $this->assertSame(['new' => 0, 'cutting' => 14, 'stitching' => 0, 'finishing' => 0, 'quality' => 0, 'packing' => 0], $s['with_us']);
+        $this->assertSame(0, $s['ready']);
+        $this->assertSame(65, $s['percent']);
+        $r = $this->get('/production')->assertOk()->assertSee('18 delivered')->assertSee('14 remaining')->assertSee('Cut 14')->assertDontSee('ready to deliver');
+        $this->assertSame([$this->order->id], collect($r->viewData('cards')['cutting'])->map(fn ($c) => $c['order']->id)->all());
+        $this->get("/orders/{$this->order->id}")->assertOk()->assertSee('18 delivered')->assertSee('14 remaining');
+    }
+
+    public function test_skipped_stages_still_place_the_pieces_and_nothing_logged_means_not_started(): void
+    {
+        $this->order->update(['qty' => 32]);
+        $this->log('cutting', 32)->assertOk();
+        $this->log('packing', 18)->assertOk();          // stitching / finishing never logged: those 18 still passed them
+        $s = Production::summary($this->order->fresh());
+        $this->assertSame(['new' => 0, 'cutting' => 14, 'stitching' => 0, 'finishing' => 0, 'quality' => 0, 'packing' => 18], $s['with_us']);
+        $this->assertSame(18, $s['ready']);
+
+        // HUM-0002 in the owner's words: 14 pieces, 1 delivered, nothing logged → 13 remaining, none started
+        $c = $this->order->customer_id;
+        $o2 = Order::create(['order_no' => 'ORD-2', 'date' => '2026-09-20', 'customer_id' => $c, 'qty' => 14, 'status' => 'pending']);
+        $this->postJson('/deliveries', ['order_id' => $o2->id, 'date' => '2026-10-06', 'qty' => 1])->assertOk();
+        $s = Production::summary($o2->fresh());
+        $this->assertSame(13, $s['remaining']);
+        $this->assertSame(13, $s['with_us']['new']);
+        $this->assertSame(7, $s['percent']);            // 5 of 70
+    }
+
+    public function test_production_log_form_shows_the_orders_numbers_and_explains_the_pieces_field(): void
+    {
+        $this->order->update(['qty' => 14]);
+        $this->postJson('/deliveries', ['order_id' => $this->order->id, 'date' => '2026-10-06', 'qty' => 1])->assertOk();
+        $this->log('cutting', 14)->assertOk();
+
+        $r = $this->get('/production-logs/create?order_id='.$this->order->id.'&stage=stitching')->assertOk();
+        $r->assertSee('Pieces that finished this stage')->assertSee('logHelper', false)->assertSee('pieces still to finish', false)
+            ->assertSee('just FINISHED', false);
+        $d = $r->viewData('extra')['orders'][$this->order->id];
+        $this->assertSame(['no' => 'ORD-1 · Brand A · Eid Lawn', 'qty' => 14, 'delivered' => 1, 'stages' => ['cutting' => 14]], collect($d)->only('no', 'qty', 'delivered', 'stages')->all());
+        $this->assertNull($r->viewData('extra')['self']);
+
+        $e = ProductionLog::first();
+        $this->get("/production-logs/{$e->id}/edit")->assertOk();
+        $this->assertSame(['order_id' => $this->order->id, 'stage' => 'cutting', 'qty' => 14], $this->get("/production-logs/{$e->id}/edit")->viewData('extra')['self']);
+    }
+
+    public function test_order_dropdowns_show_number_customer_brand_and_collection(): void
+    {
+        $brand = \App\Models\Brand::create(['name' => 'Bin Ilyas']);
+        $this->order->update(['brand_id' => $brand->id, 'collection_name' => 'Florent']);
+        $plain = Order::create(['order_no' => 'ORD-2', 'date' => '2026-09-20', 'customer_id' => $this->order->customer_id, 'qty' => 5, 'status' => 'pending']);
+        $label = 'ORD-1 · Brand A · Bin Ilyas · Florent';
+
+        $this->assertSame($label, order_label($this->order->fresh()));
+        $this->assertSame('ORD-2 · Brand A', order_label($plain));                  // no brand / collection: just number and customer
+        $this->assertSame($label, order_opts()[$this->order->id]);
+
+        foreach (['/production-logs/create', '/deliveries/create', '/production-rejects/create', '/work-entries/create', '/stock/create'] as $url) {
+            $this->get($url)->assertOk()->assertSee($label)->assertSee('ORD-2 · Brand A');
+        }
+        foreach (['/production-logs', '/deliveries', '/production-rejects', '/work-entries', '/expenses', '/stock'] as $url) {   // the Order filters too
+            $this->get($url)->assertOk()->assertSee($label);
+        }
+        // fully delivered orders are not offered for a new delivery or a production entry, but stay in the list filters
+        $this->order->update(['status' => 'delivered']);
+        $this->get('/deliveries/create')->assertOk()->assertDontSee($label)->assertSee('ORD-2 · Brand A');
+        $this->get('/production-logs/create')->assertOk()->assertDontSee($label);
+        $this->get('/deliveries')->assertOk()->assertSee($label);
+    }
+
+    public function test_delivery_form_lists_only_orders_with_pieces_left_to_deliver(): void
+    {
+        $c = $this->order->customer_id;
+        $cancelled = Order::create(['order_no' => 'ORD-X', 'date' => '2026-09-20', 'customer_id' => $c, 'qty' => 5, 'status' => 'cancelled']);
+        $this->order->update(['qty' => 10]);
+
+        $this->get('/deliveries/create')->assertOk()->assertSee('ORD-1')->assertDontSee('ORD-X');
+
+        // delivering everything makes the order Delivered, and it drops out of the list
+        $this->postJson('/deliveries', ['order_id' => $this->order->id, 'date' => '2026-10-06', 'qty' => 10])->assertOk();
+        $this->assertSame('delivered', $this->order->fresh()->status);
+        $this->get('/deliveries/create')->assertOk()->assertDontSee('ORD-1')->assertDontSee('ORD-X');
+        $this->get('/deliveries/create?order_id='.$this->order->id)->assertOk()->assertDontSee('ORD-1 ·');
+
+        // but the delivery that was already recorded can still be opened and edited, with its own order shown
+        $d = Delivery::first();
+        $this->get("/deliveries/{$d->id}/edit")->assertOk()->assertSee('ORD-1');
+        $this->putJson("/deliveries/{$d->id}", ['order_id' => $this->order->id, 'date' => '2026-10-06', 'qty' => 10, 'challan_no' => $d->challan_no])->assertOk();
+    }
+
+    public function test_delivery_form_knows_what_is_waiting_to_go_for_each_order(): void
+    {
+        $c = $this->order->customer_id;
+        $this->order->update(['qty' => 32]);                                                       // ORD-1: 32 pcs
+        $this->log('cutting', 32)->assertOk();
+        $this->log('packing', 18)->assertOk();                                                     // 18 finished
+        $b = Order::create(['order_no' => 'ORD-B', 'date' => '2026-09-20', 'customer_id' => $c, 'qty' => 14, 'status' => 'pending']);   // nothing logged
+        $this->postJson('/deliveries', ['order_id' => $b->id, 'date' => '2026-10-06', 'qty' => 1])->assertOk();                         // 1 delivered
+
+        $r = $this->get('/deliveries/create')->assertOk()->assertSee('deliveryHelper', false);
+        $o = $r->viewData('extra')['orders'];
+        $this->assertSame(['qty' => 32, 'delivered' => 0, 'remaining' => 32, 'ready' => 18], $o[$this->order->id]);   // fill 18 (finished), alternative: all 32
+        $this->assertSame(['qty' => 14, 'delivered' => 1, 'remaining' => 13, 'ready' => 0], $o[$b->id]);              // nothing finished: fill 13
+        $this->assertFalse($r->viewData('extra')['editing']);
+
+        // after delivering the 18, the ORD-1 numbers follow: 18 delivered, 14 remaining, nothing finished and waiting
+        $this->postJson('/deliveries', ['order_id' => $this->order->id, 'date' => '2026-10-06', 'qty' => 18])->assertOk();
+        $this->assertSame(['qty' => 32, 'delivered' => 18, 'remaining' => 14, 'ready' => 0], $this->get('/deliveries/create')->viewData('extra')['orders'][$this->order->id]);
+
+        // editing: that delivery's own pieces are not counted as "already delivered"; no auto-fill
+        $d = Delivery::where('order_id', $this->order->id)->first();
+        $e = $this->get("/deliveries/{$d->id}/edit")->assertOk();
+        $this->assertTrue($e->viewData('extra')['editing']);
+        $this->assertSame(['qty' => 32, 'delivered' => 0, 'remaining' => 32, 'ready' => 18], $e->viewData('extra')['orders'][$this->order->id]);
     }
 
     public function test_rejects_can_deduct_from_worker_pay_and_stay_in_sync(): void

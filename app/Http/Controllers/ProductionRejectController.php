@@ -30,7 +30,7 @@ class ProductionRejectController extends CrudController
     protected function fields(?Model $m = null): array
     {
         return [
-            $this->f('order_id', 'Order', 'select', ['required' => true, 'options' => opts(Order::class, 'order_no', fn ($q) => $q->orderByDesc('id'))]),
+            $this->f('order_id', 'Order', 'select', ['required' => true, 'options' => order_opts(fn ($q) => $q->orderByDesc('id'))]),
             $this->f('kind', 'What happened', 'select', ['required' => true, 'default' => 'reject',
                 'options' => ['reject' => __('Rejected — pieces lost / unusable'), 'rework' => __('Sent back for rework — will be fixed')]]),
             $this->f('stage', 'Found at stage', 'select', ['options' => Production::options()]),
@@ -48,7 +48,7 @@ class ProductionRejectController extends CrudController
     protected function filters(): array
     {
         return [
-            $this->flt('order_id', 'Order', opts(Order::class, 'order_no')),
+            $this->flt('order_id', 'Order', order_opts()),
             $this->flt('kind', 'Type', ['reject' => __('Rejected'), 'rework' => __('Rework')]),
             $this->flt('stage', 'Stage', Production::options()),
             $this->flt('worker_id', 'Worker', opts(Worker::class)),

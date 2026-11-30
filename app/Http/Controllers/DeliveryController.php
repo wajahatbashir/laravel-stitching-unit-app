@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Delivery;
 use App\Models\Order;
+use App\Models\ProductionLog;
 use App\Services\Notifier;
 use App\Support\Production;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -32,7 +33,8 @@ class DeliveryController extends CrudController
                 'rules' => $m ? "unique:deliveries,challan_no,{$m->id}" : 'string|max:50']),
             $this->f('date', 'Delivery date', 'date', ['required' => true, 'default' => now()->toDateString()]),
             $this->f('order_id', 'Order', 'select', ['required' => true,
-                'options' => opts(Order::class, 'order_no', fn ($q) => $q->whereNotIn('status', ['cancelled'])->orderByDesc('id'))]),
+                // only orders that still have pieces to deliver (not cancelled, not fully delivered); when editing, the delivery's own order stays listed
+                'options' => order_opts(fn ($q) => $q->where(fn ($w) => $w->whereNotIn('status', ['cancelled', 'delivered'])->when($m, fn ($x) => $x->orWhere('id', $m->order_id)))->orderByDesc('id'))]),
             $this->f('qty', 'Pieces in this delivery', 'number', ['required' => true, 'rules' => 'integer|min:1']),
             $this->f('vehicle', 'Vehicle / rider'),
             $this->f('received_by', 'Received by (name at the brand)'),
@@ -40,9 +42,28 @@ class DeliveryController extends CrudController
         ];
     }
 
+    /** Per listed order: quantity, pieces already delivered and finished-but-undelivered pieces — drives the auto-filled "Pieces in this delivery". */
+    protected function formData(?Model $m): array
+    {
+        $ids = array_keys(collect($this->fields($m))->firstWhere('name', 'order_id')['options']);
+        $logs = ProductionLog::withoutGlobalScopes()->whereIn('order_id', $ids)->selectRaw('order_id, stage, SUM(qty) s')->groupBy('order_id', 'stage')->get()->groupBy('order_id');
+        $sent = Delivery::whereIn('order_id', $ids)->selectRaw('order_id, SUM(qty) s')->groupBy('order_id')->pluck('s', 'order_id');
+
+        $orders = Order::withoutGlobalScopes()->whereIn('id', $ids)->get(['id', 'qty'])->mapWithKeys(function ($o) use ($logs, $sent, $m) {
+            // when editing, this delivery's own pieces are not "already delivered"
+            $delivered = (int) ($sent[$o->id] ?? 0) - ($m && $m->order_id == $o->id ? (int) $m->qty : 0);
+            $stages = collect($logs[$o->id] ?? [])->mapWithKeys(fn ($r) => [$r->stage => (int) $r->s])->all();
+
+            return [$o->id => ['qty' => (int) $o->qty, 'delivered' => $delivered, 'remaining' => max(0, (int) $o->qty - $delivered),
+                'ready' => Production::ready((int) $o->qty, $stages, $delivered)]];
+        });
+
+        return ['orders' => $orders, 'editing' => (bool) $m];
+    }
+
     protected function filters(): array
     {
-        return [$this->flt('order_id', 'Order', opts(Order::class, 'order_no'))];
+        return [$this->flt('order_id', 'Order', order_opts())];
     }
 
     protected function columns(): array

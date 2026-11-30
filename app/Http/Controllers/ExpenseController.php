@@ -43,7 +43,7 @@ class ExpenseController extends CrudController
         return [
             $this->f('type', 'Expense type', 'select', ['required' => true, 'options' => $this->typeOptions(), 'rules' => 'in:order,unit,labour,other']),
             $this->f('category_id', 'Category', 'select', ['options' => ExpenseCategory::where('is_active', true)->orderBy('name')->pluck('name', 'id')->all()]),
-            $this->f('order_id', 'Order', 'select', ['options' => opts(Order::class, 'order_no')]),
+            $this->f('order_id', 'Order', 'select', ['options' => order_opts()]),
             $this->f('asset_id', 'Related asset (machine / furniture)', 'select', ['options' => opts(Asset::class)]),
             $this->f('vendor_id', 'Vendor', 'select', ['options' => opts(Vendor::class)]),
             $this->f('date', 'Date', 'date', ['required' => true, 'default' => now()->toDateString()]),
@@ -71,7 +71,7 @@ class ExpenseController extends CrudController
         return [
             $this->flt('type', 'Type', $this->typeOptions()),
             $this->flt('category_id', 'Category', ExpenseCategory::orderBy('name')->pluck('name', 'id')->all()),
-            $this->flt('order_id', 'Order', opts(Order::class, 'order_no'), ['apply' => fn ($q, $v) => $q->where(fn ($w) => $w->where('order_id', $v)
+            $this->flt('order_id', 'Order', order_opts(), ['apply' => fn ($q, $v) => $q->where(fn ($w) => $w->where('order_id', $v)
                 ->orWhereIn('id', \Illuminate\Support\Facades\DB::table('expense_orders')->where('order_id', $v)->select('expense_id')))]),
             $this->flt('vendor_id', 'Vendor', opts(Vendor::class)),
             $this->flt('payment_mode', 'Paid via', ['cash' => __('Cash'), 'bank' => __('Bank'), 'other' => __('Other'), 'credit' => __('On credit'), 'partial' => __('Partly on credit')]),

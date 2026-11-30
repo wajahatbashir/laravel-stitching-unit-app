@@ -30,7 +30,7 @@ class StockMovementController extends CrudController
             $this->f('date', 'Date', 'date', ['required' => true, 'default' => now()->toDateString()]),
             $this->f('qty', 'Quantity', 'number', ['required' => true, 'step' => '0.01', 'rules' => 'numeric|min:0.01']),
             $this->f('rate', 'Rate (per unit)', 'number', ['step' => '0.01', 'rules' => 'nullable|numeric|min:0']),
-            $this->f('order_id', 'For order', 'select', ['options' => opts(Order::class, 'order_no')]),
+            $this->f('order_id', 'For order', 'select', ['options' => order_opts()]),
             $this->f('notes', 'Notes', 'textarea', ['span' => 2]),
         ];
     }
@@ -40,7 +40,7 @@ class StockMovementController extends CrudController
         return [
             $this->flt('item_id', 'Item', opts(InventoryItem::class)),
             $this->flt('type', 'Type', ['in' => __('In'), 'out' => __('Out')]),
-            $this->flt('order_id', 'Order', opts(Order::class, 'order_no')),
+            $this->flt('order_id', 'Order', order_opts()),
         ];
     }
 

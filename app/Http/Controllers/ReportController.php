@@ -133,7 +133,7 @@ class ReportController extends Controller
             'filters' => [
                 $this->sel('type', 'Type', collect(Expense::TYPES)->mapWithKeys(fn ($s) => [$s => label($s)])->all()),
                 $this->sel('category_id', 'Category', ExpenseCategory::orderBy('name')->pluck('name', 'id')->all()),
-                $this->sel('order_id', 'Order', opts(Order::class, 'order_no')),
+                $this->sel('order_id', 'Order', order_opts()),
                 $this->sel('vendor_id', 'Vendor', opts(Vendor::class)),
                 $this->sel('payment_mode', 'Paid via', ['cash' => __('Cash'), 'bank' => __('Bank'), 'other' => __('Other')]),
             ],

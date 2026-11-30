@@ -26,25 +26,45 @@ class ProductionLogController extends CrudController
 
     private function openOrders(): array
     {
-        return opts(Order::class, 'order_no', fn ($q) => $q->whereNotIn('status', ['cancelled', 'delivered'])->orderByDesc('id'));
+        return order_opts(fn ($q) => $q->whereNotIn('status', ['cancelled', 'delivered'])->orderByDesc('id'));
     }
 
     protected function fields(?Model $m = null): array
     {
         return [
             $this->f('order_id', 'Order', 'select', ['required' => true, 'options' => $this->openOrders()]),
-            $this->f('stage', 'Stage completed', 'select', ['required' => true, 'options' => Production::options(), 'default' => 'stitching']),
+            $this->f('stage', 'Stage completed', 'select', ['required' => true, 'options' => Production::options(), 'default' => 'stitching',
+                'help' => __('The stage the pieces have just FINISHED — e.g. pieces that are cut and now go to stitching → Cutting. Handed pieces to the client? That is a delivery, not a stage — record it under Deliveries (Production board → Deliver).')]),
             $this->f('date', 'Date', 'date', ['required' => true, 'default' => now()->toDateString()]),
-            $this->f('qty', 'Pieces completed', 'number', ['required' => true, 'rules' => 'integer|min:1']),
+            $this->f('qty', 'Pieces that finished this stage', 'number', ['required' => true, 'rules' => 'integer|min:1']),
             $this->f('worker_id', 'Worker / team (optional)', 'select', ['options' => opts(Worker::class, 'name', fn ($q) => $q->where('is_active', true))]),
             $this->f('notes', 'Notes', 'textarea', ['span' => 2]),
         ];
     }
 
+    /** Numbers for the helper under the form: per open order the quantity, delivered pieces and pieces finished per stage. */
+    protected function formData(?Model $m): array
+    {
+        $ids = array_keys($this->openOrders());
+        if ($m && ! in_array($m->order_id, $ids)) {
+            $ids[] = $m->order_id;
+        }
+        $logs = ProductionLog::withoutGlobalScopes()->whereIn('order_id', $ids)->selectRaw('order_id, stage, SUM(qty) s')->groupBy('order_id', 'stage')->get()->groupBy('order_id');
+        $sent = \App\Models\Delivery::withoutGlobalScopes()->whereIn('order_id', $ids)->selectRaw('order_id, SUM(qty) s')->groupBy('order_id')->pluck('s', 'order_id');
+
+        $orders = Order::withoutGlobalScopes()->with('customer', 'brand')->whereIn('id', $ids)->get()->mapWithKeys(fn ($o) => [$o->id => [
+            'id' => $o->id, 'no' => order_label($o), 'qty' => (int) $o->qty, 'delivered' => (int) ($sent[$o->id] ?? 0),
+            'stages' => collect($logs[$o->id] ?? [])->mapWithKeys(fn ($r) => [$r->stage => (int) $r->s])->all(),
+        ]]);
+
+        return ['orders' => $orders, 'stageNames' => Production::options(),
+            'self' => $m ? ['order_id' => $m->order_id, 'stage' => $m->stage, 'qty' => (int) $m->qty] : null];
+    }
+
     protected function filters(): array
     {
         return [
-            $this->flt('order_id', 'Order', opts(Order::class, 'order_no')),
+            $this->flt('order_id', 'Order', order_opts()),
             $this->flt('stage', 'Stage', Production::options()),
             $this->flt('worker_id', 'Worker', opts(Worker::class)),
         ];
