@@ -32,6 +32,7 @@ class BackupTest extends TestCase
     protected function tearDown(): void
     {
         File::deleteDirectory($this->tmp);
+        $this->wipeBusinessTables();   // these tests rebuild the database themselves: leave it clean for the tests that run next
         parent::tearDown();
     }
 
