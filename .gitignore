@@ -22,3 +22,6 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Claude Code: personal overrides stay out of git
+/.claude/settings.local.json

@@ -72,3 +72,6 @@ CSRF on all forms (offline queue refreshes token); permission checked in every C
 
 ## Dashboard PDF
 `DashboardController::data()` builds the figures for both the page and `dashboard.pdf` (`resources/views/dashboard/pdf.blade.php`, table-based because dompdf has no CSS grid/flex; bars are sized `div`s with explicit spacers). Permission-gated sections mirror the page. Render check: `gs -sDEVICE=png16m -r80` on the downloaded PDF.
+
+## Working with Claude Code
+`CLAUDE.md` (project root) and the `.claude/` folder hold the project's operating manual for Claude Code: scope, rules, database-safety and security rules, workflow (definition of done + which docs to update), owner decisions, plans, agents, slash commands and hooks that block destructive database commands. See `.claude/README.md`. Keep those files current when behaviour, rules or decisions change.
