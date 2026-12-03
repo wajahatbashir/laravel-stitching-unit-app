@@ -50,6 +50,7 @@ class Menu
                 [__('Investors'), 'investors.index', 'users', 'investors.view', 'investors.*'],
                 [__('Investments'), 'investments.index', 'cash', 'investments.view', 'investments.*'],
                 [__('Cash ⇄ Bank'), 'cash-transfers.index', 'cash', 'transfers.view', 'cash-transfers.*'],
+                [__('Money log'), 'money.index', 'cash', 'reports.cash', 'money.*'],
             ],
             __('Insights') => [
                 [__('Reports'), 'reports.index', 'chart', null, 'reports.*'],

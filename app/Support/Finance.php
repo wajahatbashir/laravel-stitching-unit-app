@@ -285,6 +285,60 @@ class Finance
     }
 
     /**
+     * "Money available" (bank + cash) as ONE chronological log, oldest first: every movement of real money with its business date, the time it
+     * was entered, a description, the effect on the bank and on cash, and a link target. A move between cash and bank is one row that changes
+     * the two accounts in opposite directions (the total does not move). Over all rows the bank effects add up to the bank balance and the
+     * cash effects to cash in hand, exactly as {@see cashBank()} (same sources, same cash / other handling).
+     *
+     * @return \Illuminate\Support\Collection<int,array{date:\Carbon\Carbon,entered:\Carbon\Carbon,kind:string,desc:string,bank:float,cash:float,transfer:bool,link:?array,id:int}>
+     */
+    public static function moneyLog(): \Illuminate\Support\Collection
+    {
+        $rows = collect();
+        $acct = fn (?string $mode) => in_array($mode, ['cash', 'other'], true) ? 'cash' : 'bank';
+        $add = function ($x, string $kind, string $desc, string $account, float $amount, ?array $link, int $seq = 5) use (&$rows) {
+            $date = \Carbon\Carbon::parse($x->date)->startOfDay();
+            $rows->push(['date' => $date, 'entered' => $x->created_at ? \Carbon\Carbon::parse($x->created_at) : $date, 'kind' => $kind, 'desc' => $desc,
+                'bank' => $account === 'bank' ? round($amount, 2) : 0.0, 'cash' => $account === 'cash' ? round($amount, 2) : 0.0,
+                'transfer' => false, 'link' => $link, 'id' => (int) $x->id, 'seq' => $seq]);
+        };
+
+        foreach (Investment::withoutGlobalScopes()->with('investor')->get() as $x) {
+            $in = $x->type === 'investment';
+            $add($x, $in ? 'investment' : 'withdrawal', ($in ? __('Investment') : __('Withdrawal / return')).' — '.($x->investor?->name ?? ''),
+                $acct($x->mode), $in ? (float) $x->amount : -(float) $x->amount, ['investments.edit', 'investments.edit', $x->id]);
+        }
+        foreach (CustomerPayment::withoutGlobalScopes()->with('customer', 'invoice')->get() as $x) {
+            $add($x, 'customer_payment', __('Customer payment').' — '.($x->customer?->name ?? '').' ('.($x->invoice ? $x->invoice->number : __('advance')).')',
+                $acct($x->mode), (float) $x->amount, ['customer_payments.edit', 'customer-payments.edit', $x->id], 2);
+        }
+        foreach (\App\Models\CashTransfer::withoutGlobalScopes()->get() as $x) {
+            $toCash = $x->direction === 'bank_to_cash';
+            $date = \Carbon\Carbon::parse($x->date)->startOfDay();
+            $rows->push(['date' => $date, 'entered' => $x->created_at ? \Carbon\Carbon::parse($x->created_at) : $date, 'kind' => 'transfer',
+                'desc' => $toCash ? __('Cash taken out of the bank') : __('Cash deposited into the bank'),
+                'bank' => $toCash ? -round((float) $x->amount, 2) : round((float) $x->amount, 2), 'cash' => $toCash ? round((float) $x->amount, 2) : -round((float) $x->amount, 2),
+                'transfer' => true, 'link' => ['transfers.edit', 'cash-transfers.edit', $x->id], 'id' => (int) $x->id, 'seq' => 3]);
+        }
+        foreach (Expense::withoutGlobalScopes()->whereIn('payment_mode', ['cash', 'bank', 'other'])->get() as $x) {
+            $add($x, 'expense', __('Expense').' — '.($x->title ?: label($x->type)).' ('.label($x->type).')', $acct($x->payment_mode), -(float) $x->base_amount, ['expenses.view', 'expenses.show', $x->id]);
+        }
+        foreach (Expense::withoutGlobalScopes()->where('payment_mode', 'partial')->get() as $x) {
+            $add($x, 'expense', __('Expense (part paid now)').' — '.($x->title ?: label($x->type)), $acct($x->paid_via), -$x->paidNowBase(), ['expenses.view', 'expenses.show', $x->id]);
+        }
+        foreach (WorkerPayment::withoutGlobalScopes()->with('worker')->get() as $x) {
+            $add($x, 'worker_payment', ($x->type === 'advance' ? __('Advance to worker') : __('Wages paid')).' — '.($x->worker?->name ?? ''),
+                $acct($x->mode), -(float) $x->amount, ['worker_payments.view', 'worker-payments.show', $x->id], 6);
+        }
+        foreach (VendorPayment::withoutGlobalScopes()->with('vendor')->get() as $x) {
+            $add($x, 'vendor_payment', __('Vendor payment').' — '.($x->vendor?->name ?? ''), $acct($x->mode), -(float) $x->amount, ['vendor_payments.edit', 'vendor-payments.edit', $x->id], 7);
+        }
+
+        // oldest first: business date, then the time it was entered
+        return $rows->sortBy([['date', 'asc'], ['entered', 'asc'], ['seq', 'asc'], ['id', 'asc']])->values();
+    }
+
+    /**
      * Cash flow of a period: money that really came in (customer payments incl. advances, investments) and went out
      * (expenses paid when bought, wages / salaries / advances, vendor payments, withdrawals). Moves between cash and bank are not counted.
      * Over all time, in − out equals Cash in hand + Bank.

@@ -27,19 +27,24 @@
         <section>
             <h2 class="mb-2 text-sm font-semibold text-slate-500 uppercase">{{ __('Money position') }} · {{ __('today') }}</h2>
             @php
-                // one number for the money you have; the bank / cash split is only mentioned when you really hold cash (or it went negative)
+                // one number for the money you have; the bank / cash split and other notes live in a tooltip (ⓘ) so the card stays clean
                 $cash = $cb['cash']['balance'];
                 $bank = $cb['bank']['balance'];
                 $available = round($cash + $bank, 2);
-                $split = abs($cash) > 0.004 ? __('bank').' '.money($bank).' · '.__('cash').' '.money($cash).($cash < 0 ? ' — '.__('record the cash you took from the bank (Capital → Cash ⇄ Bank)') : '') : null;
+                // the bank / cash split is only mentioned when cash is really held (or has gone negative), as before
+                $split = __('Bank + cash together.').(abs($cash) > 0.004 ? ' '.__('bank').' '.money($bank).' · '.__('cash').' '.money($cash).($cash < 0 ? ' — '.__('record the cash you took from the bank (Capital → Cash ⇄ Bank)') : '') : '');
             @endphp
             <div class="grid grid-cols-2 gap-3 lg:grid-cols-3">
                 @foreach ([
-                    [__('Money available'), money($available), $available < 0 ? 'text-rose-700' : 'text-slate-900', $split],
-                    [__('Receivable'), money($recv), 'text-emerald-700', __('from customers').($custAdv > 0 ? ' · '.__('advances held').' '.money($custAdv) : '').(($overdue ?? 0) > 0 ? ' · '.__('past due').' '.money($overdue) : '').(($overpaid ?? 0) > 0 ? ' · '.__('overpaid').' '.money($overpaid) : '')],
-                    [__('Payable'), money($payable + max(0, $vendorPay)), 'text-rose-700', __('workers').' '.money($payable).($vendorPay > 0 ? ' · '.__('vendors').' '.money($vendorPay) : '')],
-                ] as [$l, $v, $t, $s])
-                    <div class="stat"><p class="text-xs text-slate-500">{{ $l }}</p><p class="mt-1 whitespace-nowrap text-[0.95rem] font-bold tabular-nums sm:text-lg md:text-xl {{ $t }}">{{ $v }}</p>@if($s)<p class="text-[11px] text-slate-400">{{ $s }}</p>@endif</div>
+                    [__('Money available'), money($available), $available < 0 ? 'text-rose-700' : 'text-slate-900', $split, route('money.index'), $cash < -0.004],
+                    [__('Receivable'), money($recv), 'text-emerald-700', __('from customers').($custAdv > 0 ? ' · '.__('advances held').' '.money($custAdv) : '').(($overdue ?? 0) > 0 ? ' · '.__('past due').' '.money($overdue) : '').(($overpaid ?? 0) > 0 ? ' · '.__('overpaid').' '.money($overpaid) : ''), null, false],
+                    [__('Payable'), money($payable + max(0, $vendorPay)), 'text-rose-700', __('workers').' '.money($payable).($vendorPay > 0 ? ' · '.__('vendors').' '.money($vendorPay) : ''), null, false],
+                ] as [$l, $v, $t, $s, $href, $warn])
+                    <div class="stat">
+                        <div class="flex items-center justify-between gap-2"><p class="text-xs text-slate-500">{{ $l }}</p>@if ($s)<x-tip :text="$s" :tone="$warn ? 'amber' : 'slate'" />@endif</div>
+                        <p class="mt-1 whitespace-nowrap text-[0.95rem] font-bold tabular-nums sm:text-lg md:text-xl {{ $t }}">@if ($href)<a href="{{ $href }}" class="hover:underline" title="{{ __('Open the money log') }}">{{ $v }}</a>@else{{ $v }}@endif</p>
+                        @if ($href)<a href="{{ $href }}" class="mt-0.5 inline-block text-[11px] font-medium text-brand-700 hover:underline">{{ __('View money log') }} →</a>@endif
+                    </div>
                 @endforeach
             </div>
         </section>

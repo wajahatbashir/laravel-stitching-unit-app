@@ -168,6 +168,8 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureTwoFactor::class])->group(
         Route::post('/{name}/restore', 'restore')->name('restore');
     });
 
+    Route::get('/money-log', \App\Http\Controllers\MoneyLogController::class)->name('money.index');
+
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
     Route::get('/reports/{key}', [ReportController::class, 'show'])->name('reports.show');
 

@@ -584,5 +584,14 @@
     "What you still owe workers today (including previous dues, after advances). It goes down every time you record a payment and reaches zero when everyone is paid.": "آج آپ پر کارکنوں کی باقی رقم (پچھلی واجب رقم سمیت، ایڈوانس کے بعد)۔ ہر ادائیگی درج کرنے پر کم ہوتی ہے اور سب کی ادائیگی پر صفر ہو جاتی ہے۔",
     "Wages and salaries are counted on the day they are paid. Hover a bar for the exact amount.": "اجرتیں اور تنخواہیں ادائیگی کے دن شمار ہوتی ہیں۔ صحیح رقم کے لیے بار پر ہوور کریں۔",
     "Show all delivered orders": "تمام ڈیلیور شدہ آرڈرز دکھائیں",
-    "last :n days": "پچھلے :n دن"
+    "last :n days": "پچھلے :n دن",
+    "Money log": "رقم کی نقل و حرکت",
+    "Entered": "اندراج کا وقت",
+    "Money in": "آنے والی رقم",
+    "Money out": "جانے والی رقم",
+    "Newest first": "نئے پہلے",
+    "Oldest first": "پرانے پہلے",
+    "Show per page": "فی صفحہ ریکارڈ",
+    "View money log": "رقم کا لاگ دیکھیں",
+    "Every time money came in or went out of Money available (bank + cash), with the date, the time it was recorded and the balance after it.": "جب بھی دستیاب رقم (بینک + نقد) میں رقم آئی یا گئی، تاریخ، اندراج کے وقت اور اس کے بعد کے بیلنس کے ساتھ۔"
 }
