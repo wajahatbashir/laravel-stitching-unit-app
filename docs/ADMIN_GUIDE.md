@@ -71,3 +71,7 @@ Backups on the same server are lost if the server is. In `.env` set ONE of `BACK
 
 ## Reset test data (Super Admin only)
 **Admin → Reset test data**: after testing, wipe all test records (orders, customers, money, labour, production, uploads, logs) to start production with a clean system. Users, roles, settings, logos, rate card, categories and currencies stay. A *Before data reset* backup is made first; type RESET and your password. Numbering starts again from 1. To undo, restore that backup on the Backups page.
+
+## Money log access
+The **Money log** (Capital menu, and the Money available card on the dashboard) is shown to Super Admin, Admin and any role with the **Cash, Bank & Investments** report permission (`reports.cash`) — the same people who see the money position on the dashboard. Links inside the log open a record only if the person may open that module.
+

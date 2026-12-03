@@ -125,3 +125,11 @@ In **Expenses**, choose payment mode **On credit** (nothing paid yet — *Paid t
 - **Payments & advances** → the eye icon opens the **payment voucher** (PV number, balance before/after) with the same buttons.
 - **Customer page** → choose a period → **statement** PDF, Share / WhatsApp, or type an email and press *Email*.
 - On a phone *Share* opens the share sheet with the PDF attached (pick WhatsApp). On a computer it saves the PDF and opens the WhatsApp chat with the message — attach the saved file by hand.
+
+## 17. Money available and the Money log
+- On the dashboard, **Money available** is your bank plus your cash today. Point at (or tap) the small **ⓘ** icon on a card to see the details (the bank / cash split, advances held, vendors owed). A negative amount turns pink.
+- Click **Money available** (or *View money log*) to open the **Money log**: every time money came in or went out, with the date, the time it was recorded and the balance after it. Open it also from *Capital → Money log*.
+- Filter by date, Bank / Cash in hand, money in / out, or a word; sort newest or oldest first; choose how many records to show per page (25–500). **Export** gives Excel or PDF of everything that matches.
+- A line in the log can be clicked to open the payment or expense behind it. *Bank → Cash* lines are moves between your two accounts: the total does not change.
+- Cash in hand below zero means cash was spent that was never recorded as taken from the bank: record it under *Capital → Cash ⇄ Bank*.
+
